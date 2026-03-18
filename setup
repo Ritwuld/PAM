@@ -1,0 +1,227 @@
+PAM
+УЗ на стенде
+admin-pam-1(2,3,4)
+vDZ4Fm!#3@oH
+
+hostnamectl set-hostname indeed3.pam.local
+В etc/hosts
+10.220.187.11 indeed3.pam.local
+Перезагрузиться
+Перед установкой отключить инет, чтобы не лез на docker.com
+
+Перейдите по пути нахождения дистрибутивов indeed-pam-linux/scripts/ansible
+/indeed-pam-linux/scripts/ansible и откройте файл vars.yml.
+Отредактировать параметр auto_gen на true в файле vars.yml
+Отредактировать файл по пути нахождения дистрибутивов indeed-pam-linux/config.json
+
+При формировании config.json пользуемся инструкцией 
+(https://docs.indeed-id.ru/privileged-access-manager/2.10/installation/simplified-installation-on-linux/)
+(https://docs.indeed-id.ru/privileged-access-manager/2.10/installation/adding-user-catalog/)
+Так же команды для получения SID на контроллеере ald : ipa user-show admin --all | grep ipantsecurityidentifier
+
+{
+  "DefaultServer": "indeed3.pam.local", // к заполнению <FQDN> сервера PAM, указывали выше в hostname
+  "DefaultDbServer": "pgsql",
+  "DefaultDbUser": "admin",
+  "DefaultDbPassword": "Q1w2e3r4",
+  "IdpAdminSids": [
+    "S-1-5-21-2099084505-2851035876-2509165319-1112" // SID к заполнению из контроллера домена
+  ],
+ "CoreServiceStorageConfiguration": {
+    "Type": "FileSystem",
+    "Settings": {
+    "Root": "/mnt/storage"
+    }
+  },
+  "GatewayServiceStorageConfiguration": {
+    "Type": "FileSystem",
+    "Settings": {
+    "Root": "/mnt/storage"
+    }
+  },
+  "Database": "pgsql",
+  "LogServerUrl": "http://ls:5080/api",
+  "EncryptionKey": "3227cff10b834ee60ad285588c6510ea1b4ded5b24704cf644a51d2a9db3b7e5", // к заполнению
+  "ActiveDirectoryDomain": "pam.local", // к заполнению это часть <FQDN> контроллера домена
+  "ActiveDirectoryContainerPath": "DC=pam,DC=local", // к заполнению на основании FQDN
+  "ActiveDirectoryUserName": "IPAMADReadOps", // к заполнению, учетка с правами на чтение каталога
+  "ActiveDirectoryPassword": "f4r@zhwroUfyH", // к заполнению, учетка с правами на чтение каталога
+  "ActiveDirectorySsl": false,
+  "IsLinux": true,
+  "ThreadPoolSize": 8,
+  "Enable2faByDefault": true, //Если true, то ДВУХфакторка при входе будет обязательна (после установки ее добавить сложно)
+  "enableOrganizationalUnits": false
+}	
+
+Пункт только для RedOS
+ОТключить защиту SElinux
+/etc/selinux/config
+В файле установить значение SELINUX=disabled
+Перезапустить сервер
+
+
+Далее установка, Перейдите по пути нахождения дистрибутивов
+sudo bash run-deploy.sh --bench-skip -vvv
+Указать fqdn indeed3.pam.local 
+Учетная запись локального админа на сервере, где находимся и куда устанавливаем PAM
+admin-pam-3
+vDZ4Fm!#3@oH
+
+Если установка на ошибке с серым текстом останавливается, то это норма, прерываем и идем дальше, это код 99
+
+В остальных ошибка проверям логи по пути /etc/indeed/indeed-pam/logs/core (или idp)
+Рестарт если что то идет не так после проверки параметров и справления ошибок
+bash /etc/indeed/indeed-pam/scripts/run-pam.sh
+
+Расшифровать файл настроек
+bash /etc/indeed/indeed-pam/tools/protector.sh unprotect
+
+Для изменения параметров чтения каталога пользователей требуется отредактировать секцию UserCatalog в конфигурационных файлах Core и Idp.
+/etc/indeed/indeed-pam/core/appsettings.json
+/etc/indeed/indeed-pam/idp/appsettings.json
+Если у пользователей каталога есть атрибут entryUUID и нет атрибута ipaUniqueID,
+ то в секциях GroupMapRules и UserMapRules в разделе Attributes требуется удалить параметр "Id": "ipaUniqueID"
+
+Также редактирует оба файла json в соответствии с нашим доменом
+ПРИМЕР /etc/indeed/indeed-pam/idp/appsettings.json
+{
+  "Id": "ad",
+  "ConnectorType": "Ldap",
+  "LdapServerType": "AldPro", //Заменить на AldPro при настройке на AldPro
+  "Domain": "10.220.187.11", //ПИШЕМ IP адрес (docker  не может резолвить)
+  "Port": 389, //389 для подключения по LDAP, 636 для подключения по LDAPS
+  "AuthType": "Basic",
+  "SecureSocketLayer": false, //false для подключения по LDAP, true для подключения по LDAPS
+  "ContainerPath": "dc=aldpro1,dc=lan", //Путь до контейнера пользователей
+  "UserName": "uid=admin,cn=users,cn=accounts,dc=aldpro1,dc=lan", //Учетные данные для доступа к домену. Должны быть в формате distigushedName, УЗ должна иметь права на>
+  "Password": "Vtnhjyjv-300", //Пароль УЗ для доступа к домену
+  "GroupMapRules": {
+    "Settings": [
+     {
+      "Category": "",
+      "Class": "ipantgroupattrs"
+      }
+    ],
+    "Attributes": {
+      "Name": "cn",
+      "SamAccountName": "cn",
+      "CanonicalName": "cn",
+      "DistinguishedName": "entryDn",
+      "SidBytes": "ipaNTSecurityIdentifier"
+     }
+    },
+    "UserMapRules": {
+      "Settings": [
+       {
+        "Category": "",
+        "Class": "person"
+       }
+      ],
+      "Attributes": {
+        "Name": "cn",
+        "PrincipalName": "krbPrincipalName",
+        "SamAccountName": "uid",
+        "DistinguishedName": "entryDn",
+        "SidBytes": "ipaNTSecurityIdentifier",
+        "ThumbnailPhoto": "jpegPhoto",
+        "JpegPhoto": "jpegPhoto"
+       }
+    }
+        }
+
+ПРИМЕР /etc/indeed/indeed-pam/core/appsettings.json
+ {
+  "Id": "ad",
+  "ConnectorType": "Ldap",
+  "LdapServerType": "AlpPro", //Заменить на AldPro при настройке на AldPro
+  "Domain": "10.220.187.11", //ПИШЕМ IP адрес (docker  не может резолвить)
+  "Port": 389, //389 для подключения по LDAP, 636 для подключения по LDAPS
+  "AuthType": "Basic",
+  "SecureSocketLayer": false, //false для подключения по LDAP, true для подключения по LDAPS
+  "ContainerPath": "dc=aldpro1,dc=lan", //Путь до контейнера пользователей
+  "UserName": "uid=admin,cn=users,cn=accounts,dc=aldpro1,dc=lan", //Учетные данные для доступа к домену. Должны быть в формате distigushedName, УЗ должна иметь права на чтение необходи>
+  "Password": "Vtnhjyjv-300", //Пароль УЗ для доступа к домену
+  "GroupMapRules": {
+    "Settings": [
+     {
+      "Category": "",
+      "Class": "ipantgroupattrs"
+      }
+    ],
+    "Attributes": {
+      "Name": "cn",
+      "SamAccountName": "cn",
+      "CanonicalName": "cn",
+      "DistinguishedName": "entryDn",
+      "SidBytes": "ipaNTSecurityIdentifier"
+     }
+    },
+    "UserMapRules": {
+      "Settings": [
+       {
+        "Category": "",
+        "Class": "person"
+       }
+      ],
+      "Attributes": {
+        "Name": "cn",
+        "PrincipalName": "krbPrincipalName",
+        "SamAccountName": "uid",
+        "DistinguishedName": "entryDn",
+        "SidBytes": "ipaNTSecurityIdentifier",
+        "ThumbnailPhoto": "jpegPhoto",
+        "JpegPhoto": "jpegPhoto"
+       }
+    }
+        }
+
+
+
+Рестарт если что то идет не так
+bash /etc/indeed/indeed-pam/scripts/run-pam.sh
+
+При первом заходе в PAM после двухфакторки, надо добавить в роль Администратора администратора домена
+После успешного входа в систему Indeed PAM(после двухфакторки) 
+необходимо выставить себе (администратора домена - admin) роль администратора. 
+Для этого необходимо перейти в «Роли», выбрать роль «Administrator»
+и добавить себя(администратора домена - admin) в Состав роли.
+
+Проверить наличие пользователей
+1. Перейти в раздел Пользователи.
+2. Нажать поиск.(или нажать Enter в поле поиска)
+3. Убедиться, что все пользователи из указанного организационного подразделения корректно отобразились.
+
+Лицензировать инсталляцию
+1. Перейти в раздел Конфигурация → Лицензии.
+2. Скопировать значение из поля Идентификатор инсталляции.
+3. Передать этот идентификатор инсталляции в техническую поддержку для выпуска файла лицензии.
+4. В разделе Конфигурация → Лицензии нажать Добавить и прикрепить полученный файл лицензии.
+
+Заполните адреса компонентов
+1. Перейдите в раздел Конфигурация → Системные настройки.
+2. В секции RDP Proxy укажите Адрес RDP Proxy.
+3. В секции Настройки SSH-подключений укажите Адрес SSH Proxy (обязательно с указанием порта 2222).
+4. Сохраните изменения (вверху страницы).
+
+Определите работу текстового логирования
+1. Перейти в раздел Политики → Сессии → Артефакты и выполнить одно из действий
+2. Отключить опцию Сохранять текстовые логи сессии;
+3. Включить опцию Продолжать RDP-сессию без логирования, если не удалось получить текстовый лог
+
+Добавление не доменных ресурсов (RDP/SSH)
+1. Перейти в раздел Ресурсы, нажать Добавить
+2. Выбрать Подразделение.
+3. Указать Имя ресурса, DNS и/или IP-адрес.
+4. На шаге Пользовательское подключение выберите тип подключения, при необходимости укажите адрес подключения и порт.
+5. На шаге Сервисное подключение отключите опцию Использовать коннектор для сервисного подключения,
+Завершите добавление ресурса. Новый ресурс отобразится в списке ресурсов.
+6. Открыть страницу ресурса, нажать Добавить учетную запись, задать пароль вручную (вводим учетку администратора на этом ресурсе)
+
+Задание разрешений на вход пользователей на ресурс
+1. Зайти в раздел Разрешения.
+2. Нажать Создать.
+3. Выбрать Подразделение, Пользователей, Ресурсы, Учетную запись, 
+Ограничения времени и Параметры разрешения в открывшемся визарде
+
+После выдачи разрешений необходимо перейти по адресу пользовательской консоли:
+https://indeed3.pam.local/uc
